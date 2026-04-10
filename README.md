@@ -19,7 +19,7 @@ Streamlit in Snowflake (SiS) と Snowflake Cortex AI を組み合わせた、ゲ
 │  │ ダッシュ │ │ 分析    │ │ 広告    │ │ 言語分析 │ │ タント     │  │
 │  │ボード   │ │         │ │ 分析    │ │          │ │            │  │
 │  │         │ │SENTIMENT│ │COMPLETE │ │ COMPLETE │ │Agent API   │  │
-│  │ SQL集計 │ │+COMPLETE│ │         │ │(RAG)     │ │+COMPLETE   │  │
+│  │ SQL集計 │ │+COMPLETE│ │+AI画像  │ │(RAG)     │ │+COMPLETE   │  │
 │  └─────────┘ └─────────┘ └─────────┘ └──────────┘ └────────────┘  │
 └──────────────────────────────┬──────────────────────────────────────┘
                                │
@@ -42,6 +42,10 @@ Streamlit in Snowflake (SiS) と Snowflake Cortex AI を組み合わせた、ゲ
 |---------|------|---------|
 | `SNOWFLAKE.CORTEX.SENTIMENT()` | テキスト感情スコア (-1.0〜+1.0) | Tab 2 レビュー分析 |
 | `SNOWFLAKE.CORTEX.COMPLETE()` | LLM プロンプト → 自然言語回答生成 | Tab 2, 3, 4, 5 |
+| `SNOWFLAKE.CORTEX.AI_COMPLETE()` | マルチモーダル画像分析（TO_FILE連携） | Tab 3 バナー画像AI分析 |
+| `SNOWFLAKE.CORTEX.AI_CLASSIFY()` | 画像カテゴリ分類（単一/マルチ） | Tab 3 バナー画像AI分析 |
+| `SNOWFLAKE.CORTEX.AI_EXTRACT()` | 画像からの構造化データ抽出 | Tab 3 バナー画像AI分析 |
+| `TO_FILE()` | ステージ上のファイル参照 | Tab 3 AI画像関数の入力 |
 | Cortex Agent REST API | Analyst + Search の統合呼び出し | Tab 5 メイン経路 |
 | Semantic View (Cortex Analyst) | 自然言語 → SQL 変換の意味モデル | Tab 5 Agent 経由 |
 | Cortex Search Service | PDF 文書のセマンティック検索 | Tab 5 Agent 経由 |
@@ -173,7 +177,24 @@ Cortex Search 用の PDF 文書（5ファイル）を `pdfs/` ディレクトリ
 1. Semantic View `GAME_KPI_ANALYTICS`（6テーブル / 18ファクト / 19ディメンション / 17メトリクス）
 2. Cortex Agent `DMM_GAMES_AI_AGENT`（Analyst + Search 統合）
 
-### Step 5: Streamlit アプリのデプロイ
+### Step 5: バナー画像生成 + ステージセットアップ
+
+```bash
+# バナー画像生成（Pillow 必要: pip install Pillow）
+python setup/05_generate_banners.py
+```
+
+17 枚のダミーバナー画像を `banners/` ディレクトリに生成します。
+
+```sql
+-- setup/06_banner_stage_setup.sql
+-- BANNER_IMAGES_STAGE 作成 + IMAGE_PATH カラム追加
+-- 実行後、バナー画像をアップロード:
+PUT file://banners/*.png @EXNOA_DEMO.DMM_GAMES.BANNER_IMAGES_STAGE/ AUTO_COMPRESS=FALSE OVERWRITE=TRUE;
+ALTER STAGE EXNOA_DEMO.DMM_GAMES.BANNER_IMAGES_STAGE REFRESH;
+```
+
+### Step 6: Streamlit アプリのデプロイ
 
 ```sql
 -- Snowflake Worksheet で実行
@@ -217,9 +238,11 @@ SQL 集計のみ（AI 不使用）。直近 3 ヶ月の KPI カード + 4 つの
 4. **戦略的アクション提案（3つ）** — KPI インパクト・実行難易度付き
 5. **リスクアラート** — 離脱加速の兆候
 
-### Tab 3: バナー広告分析 — AI 改善提案
+### Tab 3: バナー広告分析 — AI 改善提案 + 画像 AI 分析
 
-**Cortex 機能**: `COMPLETE()`
+**Cortex 機能**: `COMPLETE()` + `AI_COMPLETE()` + `AI_CLASSIFY()` + `AI_EXTRACT()` + `TO_FILE()`
+
+#### バナー広告 AI 改善提案
 
 ```
 ボタンクリック
@@ -232,6 +255,41 @@ SQL 集計のみ（AI 不使用）。直近 3 ヶ月の KPI カード + 4 つの
 2. **改善案 3 案** — 見出しコピー / CTA / デザイン方向性 / 想定 CTR 改善率
 3. **AB テスト設計案** — テスト変数・サンプルサイズ・判定基準
 4. **クリエイティブ運用の中長期提言** — ローテーション戦略
+
+#### バナー画像 AI 分析（TO_FILE × Cortex AI Functions）
+
+ステージ上のバナー画像ファイルに対して 3 種類の AI 関数を実行:
+
+```
+バナー選択
+  → [AI_COMPLETE] マルチモーダル画像分析（デザイン評価・改善提案）
+  → [AI_CLASSIFY] デザインカテゴリ分類（単一 + マルチラベル）
+  → [AI_EXTRACT] 構造化メタデータ抽出（見出し・CTA・ゲーム名等）
+```
+
+```sql
+-- AI_COMPLETE: マルチモーダル画像分析（3引数形式）
+SELECT AI_COMPLETE('claude-4-sonnet', '{prompt}',
+    TO_FILE('@EXNOA_DEMO.DMM_GAMES.BANNER_IMAGES_STAGE', '{image_path}')) AS analysis
+
+-- AI_CLASSIFY: デザインカテゴリ分類
+SELECT AI_CLASSIFY(
+    TO_FILE('@EXNOA_DEMO.DMM_GAMES.BANNER_IMAGES_STAGE', '{image_path}'),
+    ['キャラクター訴求', 'イベント訴求', '機能訴求', '報酬訴求']) AS design_class
+
+-- AI_CLASSIFY: マルチラベル要素検出
+SELECT AI_CLASSIFY(
+    TO_FILE('@EXNOA_DEMO.DMM_GAMES.BANNER_IMAGES_STAGE', '{image_path}'),
+    ['キャラクターイラスト', 'テキスト見出し', 'CTAボタン', 'ロゴ', '背景グラデーション', 'イベントバッジ'],
+    {'output_mode': 'multi'}) AS elements
+
+-- AI_EXTRACT: 構造化データ抽出
+SELECT AI_EXTRACT(
+    file => TO_FILE('@EXNOA_DEMO.DMM_GAMES.BANNER_IMAGES_STAGE', '{image_path}'),
+    responseFormat => {'headline': '...', 'cta_text': '...', 'game_title': '...'}) AS extraction
+```
+
+> **技術ポイント**: `TO_FILE()` は Snowflake ステージ上のファイルを AI 関数に渡すための関数。`AI_COMPLETE` は 3 引数形式（モデル, プロンプト, TO_FILE）でマルチモーダル入力を受け付ける。`AI_CLASSIFY` / `AI_EXTRACT` は第一引数に `TO_FILE()` を直接渡す。
 
 ### Tab 4: AI 自然言語分析 — RAG パターン
 
@@ -372,7 +430,9 @@ exnoa-snowflake-demo/
 │   ├── 01_database_setup.sql      # DB・テーブル・ダミーデータ作成
 │   ├── 02_generate_pdfs.py        # Cortex Search 用 PDF 生成スクリプト
 │   ├── 03_knowledge_setup.sql     # Cortex Search Service 作成
-│   └── 04_cortex_setup.sql        # Semantic View + Agent DDL
+│   ├── 04_cortex_setup.sql        # Semantic View + Agent DDL
+│   ├── 05_generate_banners.py     # ダミーバナー画像生成スクリプト (Pillow)
+│   └── 06_banner_stage_setup.sql  # バナーステージ作成 + IMAGE_PATH 設定
 ├── streamlit/
 │   ├── dmm_games_analytics.py     # メイン SiS アプリ (5タブ)
 │   └── environment.yml            # Python 依存関係
@@ -397,6 +457,7 @@ exnoa-snowflake-demo/
 | `BANNER_DELIVERY` | Table | DMM_GAMES |
 | `USER_REVIEWS` | Table | DMM_GAMES |
 | `STREAMLIT_STAGE` | Stage | DMM_GAMES |
+| `BANNER_IMAGES_STAGE` | Stage (DIRECTORY) | DMM_GAMES |
 | `DMM_GAMES_ANALYTICS` | Streamlit App | DMM_GAMES |
 | `DOCUMENTS_STAGE` | Stage | KNOWLEDGE |
 | `EXNOA_KNOWLEDGE_SEARCH` | Cortex Search | KNOWLEDGE |

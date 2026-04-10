@@ -713,6 +713,168 @@ DMM GAMES（合同会社EXNOA運営）のバナー広告を戦略的に改善す
                 {result.replace(chr(10), "<br>")}
             </div>""", unsafe_allow_html=True)
 
+    # ================================================================
+    # バナー画像 AI 分析セクション
+    # ================================================================
+    st.markdown("---")
+    st.markdown("### 🖼️ バナー画像 AI 分析 — TO_FILE × Cortex AI Functions")
+    st.caption("Snowflakeステージ上のバナー画像に対して、AI_COMPLETE（マルチモーダル）・AI_CLASSIFY・AI_EXTRACT を実行します。")
+
+    # バナー選択
+    img_banners = run_query("""
+        SELECT b.BANNER_ID, b.BANNER_NAME, b.BANNER_SIZE, b.IMAGE_PATH,
+               b.HEADLINE_TEXT, b.CTA_TEXT, b.DESIGN_STYLE, b.APPEAL_TYPE
+        FROM EXNOA_DEMO.DMM_GAMES.AD_BANNERS b
+        WHERE b.IMAGE_PATH IS NOT NULL
+        ORDER BY b.BANNER_ID
+    """)
+
+    if len(img_banners) > 0:
+        banner_options = {f"[ID:{r['BANNER_ID']}] {r['BANNER_NAME']} ({r['BANNER_SIZE']})": r
+                         for _, r in img_banners.iterrows()}
+        selected_banner_key = st.selectbox("分析するバナーを選択", list(banner_options.keys()), key="sel_img_banner")
+        sel_b = banner_options[selected_banner_key]
+
+        # バナー情報カード
+        col_info1, col_info2, col_info3 = st.columns(3)
+        with col_info1:
+            st.metric("サイズ", sel_b["BANNER_SIZE"])
+        with col_info2:
+            st.metric("デザインスタイル", sel_b["DESIGN_STYLE"])
+        with col_info3:
+            st.metric("訴求タイプ", sel_b["APPEAL_TYPE"])
+
+        st.markdown(f"**見出し:** {sel_b['HEADLINE_TEXT']}　|　**CTA:** {sel_b['CTA_TEXT']}")
+
+        # --- 3つの分析ボタン ---
+        col_btn1, col_btn2, col_btn3 = st.columns(3)
+
+        # ① AI_COMPLETE — マルチモーダル画像分析
+        with col_btn1:
+            if st.button("🔍 AI画像分析 (COMPLETE)", key="btn_img_complete"):
+                with st.spinner("AI_COMPLETE でバナー画像を分析中..."):
+                    img_prompt = f"""あなたはゲーム業界専門のデジタル広告クリエイティブアナリストです。
+このバナー広告画像を詳細に分析し、以下の観点でレポートしてください。
+
+【分析観点】
+1. ビジュアル構成: レイアウト・配色・フォント使い・視線誘導の評価
+2. コピーライティング: 見出し・CTAの訴求力、文字の視認性
+3. ブランド一貫性: DMM GAMESプラットフォームとしてのトンマナ
+4. ターゲット適合度: 25-45歳男性ゲーマーへの訴求力
+5. 改善ポイント: CTR向上のための具体的な改善案（3つ）
+6. 総合スコア: 100点満点での評価と根拠"""
+                    img_res = run_query(f"""
+                        SELECT AI_COMPLETE(
+                            'claude-4-sonnet',
+                            '{img_prompt.replace("'", "''")}',
+                            TO_FILE('@EXNOA_DEMO.DMM_GAMES.BANNER_IMAGES_STAGE', '{sel_b["IMAGE_PATH"]}')
+                        ) AS analysis
+                    """)
+                    analysis = img_res.iloc[0]["ANALYSIS"]
+                    try:
+                        analysis = json.loads(analysis)["choices"][0]["messages"]
+                    except Exception:
+                        pass
+                    st.markdown(f"""<div class="ai-response">
+                        <div class="ai-label">🔍 AI_COMPLETE — マルチモーダル画像分析</div>
+                        {str(analysis).replace(chr(10), "<br>")}
+                    </div>""", unsafe_allow_html=True)
+
+        # ② AI_CLASSIFY — 自動分類
+        with col_btn2:
+            if st.button("🏷️ 自動分類 (CLASSIFY)", key="btn_img_classify"):
+                with st.spinner("AI_CLASSIFY でバナーを自動分類中..."):
+                    # デザインスタイル分類
+                    cls_design = run_query(f"""
+                        SELECT AI_CLASSIFY(
+                            TO_FILE('@EXNOA_DEMO.DMM_GAMES.BANNER_IMAGES_STAGE', '{sel_b["IMAGE_PATH"]}'),
+                            ['キャラクター訴求', 'イベント訴求', '機能訴求', '報酬訴求']
+                        ) AS design_class
+                    """)
+                    # 訴求タイプ分類
+                    cls_appeal = run_query(f"""
+                        SELECT AI_CLASSIFY(
+                            TO_FILE('@EXNOA_DEMO.DMM_GAMES.BANNER_IMAGES_STAGE', '{sel_b["IMAGE_PATH"]}'),
+                            ['感情訴求', '機能訴求', '希少性訴求', '社会的証明']
+                        ) AS appeal_class
+                    """)
+                    # マルチ分類（オブジェクト検出）
+                    cls_elements = run_query(f"""
+                        SELECT AI_CLASSIFY(
+                            TO_FILE('@EXNOA_DEMO.DMM_GAMES.BANNER_IMAGES_STAGE', '{sel_b["IMAGE_PATH"]}'),
+                            ['キャラクターイラスト', 'テキスト見出し', 'CTAボタン', 'ロゴ', '背景グラデーション', 'イベントバッジ'],
+                            {{'output_mode': 'multi'}}
+                        ) AS elements
+                    """)
+
+                    design_result = cls_design.iloc[0]["DESIGN_CLASS"]
+                    appeal_result = cls_appeal.iloc[0]["APPEAL_CLASS"]
+                    elements_result = cls_elements.iloc[0]["ELEMENTS"]
+
+                    st.markdown(f"""<div class="ai-response">
+                        <div class="ai-label">🏷️ AI_CLASSIFY — 自動分類結果</div>
+                        <strong>デザインスタイル分類:</strong><br>
+                        AI判定: {design_result}<br>
+                        DB登録値: {sel_b['DESIGN_STYLE']}<br><br>
+                        <strong>訴求タイプ分類:</strong><br>
+                        AI判定: {appeal_result}<br>
+                        DB登録値: {sel_b['APPEAL_TYPE']}<br><br>
+                        <strong>構成要素検出 (multi):</strong><br>
+                        {elements_result}
+                    </div>""", unsafe_allow_html=True)
+
+        # ③ AI_EXTRACT — テキスト抽出
+        with col_btn3:
+            if st.button("📝 テキスト抽出 (EXTRACT)", key="btn_img_extract"):
+                with st.spinner("AI_EXTRACT でバナー内テキストを抽出中..."):
+                    ext_res = run_query(f"""
+                        SELECT AI_EXTRACT(
+                            file => TO_FILE('@EXNOA_DEMO.DMM_GAMES.BANNER_IMAGES_STAGE', '{sel_b["IMAGE_PATH"]}'),
+                            responseFormat => {{
+                                'headline': 'メインの見出しテキスト',
+                                'sub_copy': 'サブコピーやキャッチコピー',
+                                'cta_text': 'CTAボタンのテキスト',
+                                'game_title': 'ゲームタイトル名',
+                                'badge_text': 'バッジやラベルのテキスト',
+                                'brand_text': 'ブランド名やサービス名'
+                            }}
+                        ) AS extraction
+                    """)
+                    extraction = ext_res.iloc[0]["EXTRACTION"]
+                    try:
+                        ext_data = json.loads(extraction)
+                        if "response" in ext_data:
+                            ext_data = ext_data["response"]
+                        # テーブル形式で表示
+                        st.markdown(f"""<div class="ai-response">
+                            <div class="ai-label">📝 AI_EXTRACT — テキスト抽出結果</div>
+                        </div>""", unsafe_allow_html=True)
+                        ext_rows = []
+                        labels = {
+                            "headline": "見出し", "sub_copy": "サブコピー",
+                            "cta_text": "CTAテキスト", "game_title": "ゲームタイトル",
+                            "badge_text": "バッジ/ラベル", "brand_text": "ブランド名"
+                        }
+                        for key, label in labels.items():
+                            ai_val = ext_data.get(key, "—")
+                            ext_rows.append({"抽出項目": label, "AI抽出結果": ai_val})
+                        st.dataframe(pd.DataFrame(ext_rows), use_container_width=True)
+
+                        # DB値との比較
+                        st.markdown("**DB登録値との比較:**")
+                        compare_rows = [
+                            {"項目": "見出し", "AI抽出": ext_data.get("headline", "—"), "DB値": sel_b["HEADLINE_TEXT"]},
+                            {"項目": "CTA", "AI抽出": ext_data.get("cta_text", "—"), "DB値": sel_b["CTA_TEXT"]},
+                        ]
+                        st.dataframe(pd.DataFrame(compare_rows), use_container_width=True)
+                    except Exception:
+                        st.markdown(f"""<div class="ai-response">
+                            <div class="ai-label">📝 AI_EXTRACT — テキスト抽出結果</div>
+                            {str(extraction).replace(chr(10), "<br>")}
+                        </div>""", unsafe_allow_html=True)
+    else:
+        st.info("バナー画像が見つかりません。setup/06_banner_stage_setup.sql を実行してください。")
+
 
 # ====================================================================
 # TAB 4: AI自然言語分析

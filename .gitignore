@@ -13,6 +13,7 @@ __pycache__/
 # Generated artifacts (recreate via scripts)
 *.pptx
 pdfs/
+banners/
 
 # IDE
 .vscode/
