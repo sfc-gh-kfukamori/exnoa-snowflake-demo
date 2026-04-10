@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Fonts (large binary, regenerate locally)
+*.otf
+*.ttf
+
+# Generated artifacts (recreate via scripts)
+*.pptx
+pdfs/
+
+# IDE
+.vscode/
+.idea/
